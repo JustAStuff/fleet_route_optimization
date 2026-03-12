@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LogiRoute AI | Simulation Controller</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="glass-container">
+        <header>
+            <div class="logo">
+                <span class="icon">🛰️</span>
+                <h1>Simulation <span>App</span></h1>
+            </div>
+            <div class="system-status">
+                <div class="status-dot pulsing"></div>
+                <span id="backend-status">CONNECTED</span>
+            </div>
+        </header>
+
+        <main>
+            <section class="control-card traffic">
+                <div class="card-header">
+                    <h2>🚨 Traffic Injection</h2>
+                    <p>Simulate road accidents or congestion</p>
+                </div>
+                
+                <div class="input-group">
+                    <label>Target Driver</label>
+                    <select id="traffic-driver">
+                        <option value="all">Any Active Driver</option>
+                        <option value="001">Driver #001</option>
+                        <option value="002">Driver #002</option>
+                        <option value="003">Driver #003</option>
+                        <option value="004">Driver #004</option>
+                        <option value="005">Driver #005</option>
+                    </select>
+                </div>
+
+                <div class="button-grid">
+                    <button class="level-btn" data-level="LOW" onclick="injectTraffic('LOW')">
+                        <span class="label">LOW</span>
+                        <span class="mult">1.2x</span>
+                    </button>
+                    <button class="level-btn" data-level="MEDIUM" onclick="injectTraffic('MEDIUM')">
+                        <span class="label">MEDIUM</span>
+                        <span class="mult">2.0x</span>
+                    </button>
+                    <button class="level-btn primary" data-level="EXTREME" onclick="injectTraffic('EXTREME')">
+                        <span class="label">HIGH</span>
+                        <span class="mult">4.0x</span>
+                    </button>
+                    <button class="level-btn danger" data-level="UNEXPECTED" onclick="injectTraffic('UNEXPECTED')">
+                        <span class="label">UNEXPECTED</span>
+                        <span class="mult">6.0x</span>
+                    </button>
+                </div>
+
+                <div class="reason-tags">
+                    <span>Reason:</span>
+                    <button class="tag active" data-reason="Accident">Accident</button>
+                    <button class="tag" data-reason="Congestion">Congestion</button>
+                    <button class="tag" data-reason="Construction">Construction</button>
+                </div>
+            </section>
+
+            <section class="control-card weather">
+                <div class="card-header">
+                    <h2>⛈️ Weather Events</h2>
+                    <p>Apply regional atmospheric delays</p>
+                </div>
+
+                <div class="input-group">
+                    <label>Target Zone</label>
+                    <select id="weather-zone">
+                        <option value="all">Entire City (All)</option>
+                        <option value="north">North Zone</option>
+                        <option value="south">South Zone</option>
+                        <option value="east">East Zone</option>
+                        <option value="west">West Zone</option>
+                    </select>
+                </div>
+
+                <div class="weather-grid">
+                    <button class="weather-btn rain" onclick="injectWeather(1.8, 'Rain')">
+                        <div class="w-content">
+                            <span class="w-icon">🌧️</span>
+                            <div>
+                                <span class="w-title">Heavy Rain</span>
+                                <span class="w-desc">1.8x Delay</span>
+                            </div>
+                        </div>
+                    </button>
+                    <button class="weather-btn storm" onclick="injectWeather(2.5, 'Storm')">
+                        <div class="w-content">
+                            <span class="w-icon">⛈️</span>
+                            <div>
+                                <span class="w-title">Thunderstorm</span>
+                                <span class="w-desc">2.5x Delay</span>
+                            </div>
+                        </div>
+                    </button>
+                    <button class="weather-btn fog" onclick="injectWeather(1.5, 'Fog')">
+                        <div class="w-content">
+                            <span class="w-icon">🌫️</span>
+                            <div>
+                                <span class="w-title">Dense Fog</span>
+                                <span class="w-desc">1.5x Delay</span>
+                            </div>
+                        </div>
+                    </button>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="log-header">
+                <h3>📜 Event Log</h3>
+                <button onclick="clearLog()">Clear</button>
+            </div>
+            <div id="event-log" class="log-content">
+                <div class="log-entry system">System initialized. Awaiting commands...</div>
+            </div>
+        </footer>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+# ============================================
+# LogiRoute AI - Docker Compose
+# ============================================
+# Run:  docker-compose up --build
+# Stop: docker-compose down
+# ============================================
+
+services:
+  # Flask + Socket.IO Backend
+  backend:
+    build: .
+    container_name: logiroute-backend
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - PORT=8080
+      - SECRET_KEY=logiroute-ai-secret-key-2026
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - logiroute-net
+
+  # Redis State Store
+  redis:
+    image: redis:alpine
+    container_name: logiroute-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - logiroute-net
+
+volumes:
+  redis-data:
+    driver: local
+
+networks:
+  logiroute-net:
+    driver: bridge

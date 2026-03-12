@@ -1,0 +1,31 @@
+# ============================================
+# LogiRoute AI Backend - Dependencies
+# ============================================
+# All packages are 100% free and open source
+
+# --- Web Framework ---
+Flask==3.1.0
+flask-socketio==5.5.1
+flask-cors==5.0.1
+
+# --- Real-time transport ---
+eventlet==0.37.0
+
+# --- Redis state management ---
+redis==5.2.1
+
+# --- Geocoding & Routing ---
+requests==2.32.3
+networkx==3.4.2
+geopy==2.4.1
+
+# --- Scheduling (GPS tick) ---
+APScheduler==3.11.0
+
+# --- Voice / TTS (X-AI speaks out loud) ---
+gTTS==2.5.4
+deep-translator==1.11.4
+
+# --- Utilities ---
+python-dateutil==2.9.0
+numpy==2.0.2

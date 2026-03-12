@@ -1,0 +1,417 @@
+{
+  "info": {
+    "name": "LogiRoute AI Backend API",
+    "description": "Complete API collection for LogiRoute AI Dynamic Fleet Optimization Backend.\n\nIncludes all REST endpoints for route planning, traffic simulation, weather effects, and fleet management.\n\nBase URL: http://localhost:8080",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health & Info",
+      "item": [
+        {
+          "name": "Root - API Info",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/",
+            "description": "Get API information, available endpoints, and Socket.IO event documentation."
+          }
+        },
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/health",
+            "description": "Check backend health and Redis connectivity."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Driver Routes",
+      "item": [
+        {
+          "name": "Plan Route - Driver 001 (5 Stops)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/001/route",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addresses\": [\n    \"Anna Nagar\",\n    \"Gandhi Market\",\n    \"Periyar Bus Stand\",\n    \"Srirangam Temple\",\n    \"Thillai Nagar\"\n  ]\n}"
+            },
+            "description": "Optimize a route for Driver 001 with 5 delivery stops in Tiruchirappalli.\n\nReturns: optimized_route, sequence, ETAs, total_distance, xai_explanation.\nAlso emits Socket.IO: route_updated + xai_alert (with voice audio)."
+          }
+        },
+        {
+          "name": "Plan Route - Driver 002 (3 Stops)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/002/route",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addresses\": [\n    \"KK Nagar\",\n    \"Woraiyur\",\n    \"Cantonment\"\n  ]\n}"
+            },
+            "description": "Plan a shorter route for Driver 002."
+          }
+        },
+        {
+          "name": "Plan Route - Driver 003 (4 Stops)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/003/route",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addresses\": [\n    \"Mannarpuram\",\n    \"Crawford\",\n    \"Teppakulam\",\n    \"Central Bus Stand\"\n  ]\n}"
+            },
+            "description": "Plan a route for Driver 003 with 4 stops."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Simulation Controls",
+      "item": [
+        {
+          "name": "Inject Traffic - EXTREME",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/traffic",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"level\": \"EXTREME\",\n  \"driver_id\": null,\n  \"reason\": \"congestion\"\n}"
+            },
+            "description": "Inject EXTREME traffic (2.6-4.0x multiplier) on a random active edge.\n\nLevels: LOW (1.2-1.5x), MEDIUM (1.6-2.5x), EXTREME (2.6-4.0x), UNEXPECTED (4.1-6.0x)."
+          }
+        },
+        {
+          "name": "Inject Traffic - LOW",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/traffic",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"level\": \"LOW\",\n  \"driver_id\": \"001\",\n  \"reason\": \"congestion\"\n}"
+            },
+            "description": "Inject LOW traffic specifically on Driver 001's route."
+          }
+        },
+        {
+          "name": "Inject Traffic - UNEXPECTED",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/traffic",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"level\": \"UNEXPECTED\",\n  \"driver_id\": null,\n  \"reason\": \"accident\"\n}"
+            },
+            "description": "Inject UNEXPECTED traffic (road closure) due to accident."
+          }
+        },
+        {
+          "name": "Add New Order - Driver 003",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/new_order",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"driver_id\": \"003\",\n  \"address\": \"New Market Road\"\n}"
+            },
+            "description": "Add a new delivery stop to Driver 003's active route.\nUses cheapest-insertion algorithm to find optimal position."
+          }
+        },
+        {
+          "name": "Weather - Rain North Zone",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/weather",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"multiplier\": 1.8,\n  \"zone\": \"north\"\n}"
+            },
+            "description": "Apply rain effects (1.8x delay) to the north zone.\n\nZones: north, south, east, west, central, all."
+          }
+        },
+        {
+          "name": "Weather - Heavy Rain All",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/weather",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"multiplier\": 2.5,\n  \"zone\": \"all\"\n}"
+            },
+            "description": "Apply heavy rain effects to the entire city."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fleet Status",
+      "item": [
+        {
+          "name": "Get All Drivers",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/drivers",
+            "description": "Get live status of all 10 drivers:\nposition, progress, status, ETAs, route, stops, warehouse."
+          }
+        },
+        {
+          "name": "Get Traffic Edges",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/traffic_edges",
+            "description": "Get all active traffic conditions:\nedge_id, multiplier, level, reason, timestamp."
+          }
+        },
+        {
+          "name": "Get Fleet Stats",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/fleet_stats",
+            "description": "Get fleet-wide statistics:\non_time, delayed, critical, success_rate, avg_delay."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Language & Voice",
+      "item": [
+        {
+          "name": "Get Supported Languages",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/languages",
+            "description": "List all supported languages for X-AI voice alerts:\nEnglish, Tamil, Hindi, Telugu, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi."
+          }
+        },
+        {
+          "name": "Set Driver Language - Tamil",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/001/language",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"language\": \"ta\"\n}"
+            },
+            "description": "Set Driver 001's voice alerts to Tamil.\nAll future xai_alert events will include Tamil audio."
+          }
+        },
+        {
+          "name": "Set Driver Language - Hindi",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/002/language",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"language\": \"hi\"\n}"
+            },
+            "description": "Set Driver 002's voice alerts to Hindi."
+          }
+        },
+        {
+          "name": "Get Driver Language",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/driver/001/language",
+            "description": "Get Driver 001's current language preference."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Debug & Control",
+      "item": [
+        {
+          "name": "Manual Tick",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/tick",
+            "description": "Trigger a single GPS simulation tick manually.\nIn production, runs automatically every 2 seconds."
+          }
+        },
+        {
+          "name": "Reset Simulation",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/reset",
+            "description": "Reset ALL state: drivers, traffic edges, stats.\nRe-initializes 10 default drivers at warehouses."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Demo Flow (Run In Order)",
+      "description": "Run these requests in order for a complete demo:",
+      "item": [
+        {
+          "name": "1. Reset Everything",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/reset"
+          }
+        },
+        {
+          "name": "2. Set Driver 001 to Tamil",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/001/language",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"language\": \"ta\"}"
+            }
+          }
+        },
+        {
+          "name": "3. Plan Route for Driver 001",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/001/route",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addresses\": [\n    \"Anna Nagar\",\n    \"Gandhi Market\",\n    \"Periyar Bus Stand\",\n    \"Srirangam Temple\",\n    \"Thillai Nagar\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "4. Plan Route for Driver 002",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/driver/002/route",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addresses\": [\n    \"KK Nagar\",\n    \"Woraiyur\",\n    \"Cantonment\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "5. Check All Drivers",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/drivers"
+          }
+        },
+        {
+          "name": "6. Trigger Few Ticks (GPS Movement)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/tick"
+          }
+        },
+        {
+          "name": "7. Inject EXTREME Traffic",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/traffic",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"level\": \"EXTREME\", \"driver_id\": \"001\"}"
+            }
+          }
+        },
+        {
+          "name": "8. Check Traffic Edges",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/traffic_edges"
+          }
+        },
+        {
+          "name": "9. Add New Order to Driver 001",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/simulate/new_order",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"driver_id\": \"001\", \"address\": \"Woraiyur Market\"}"
+            }
+          }
+        },
+        {
+          "name": "10. Check Fleet Stats",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/fleet_stats"
+          }
+        }
+      ]
+    }
+  ]
+}
