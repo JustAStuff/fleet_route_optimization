@@ -32,7 +32,7 @@ export default function DriverLoginScreen({ navigation }) {
     await AsyncStorage.setItem('driver_id', selectedId);
     setTimeout(() => {
       setLoggingIn(false);
-      navigation.replace('Main', { driverId: selectedId });
+      navigation.replace('DriverPortal', { driverId: selectedId });
     }, 600);
   };
 

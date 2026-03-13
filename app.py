@@ -113,6 +113,24 @@ socketio = SocketIO(
     engineio_logger=False
 )
 
+@socketio.on("join")
+def on_join(data):
+    """Client joins a specific room (e.g., driver_001)."""
+    room = data.get("room")
+    if room:
+        import flask_socketio
+        flask_socketio.join_room(room)
+        logger.info(f"👤 Socket {request.sid} joined room: {room}")
+
+@socketio.on("leave")
+def on_leave(data):
+    """Client leaves a specific room."""
+    room = data.get("room")
+    if room:
+        import flask_socketio
+        flask_socketio.leave_room(room)
+        logger.info(f"👤 Socket {request.sid} left room: {room}")
+
 # ──────────────────────────────────────────────────
 #  REDIS CLIENT
 # ──────────────────────────────────────────────────
@@ -214,18 +232,21 @@ def plan_driver_route(driver_id):
 
         redis_store.set_driver(driver_id, driver)
 
-        # Broadcast route update — include road_path for frontend drawing
-        socketio.emit("route_updated", {
+        # Broadcast route update to specific room AND managers (global)
+        room_name = f"driver_{driver_id}"
+        update_data = {
             "driver_id": driver_id,
-            "new_route": result["optimized_route"],   # key stop waypoints
-            "road_path": result.get("road_path", result["optimized_route"]),  # 🛣️ real road
+            "new_route": result["optimized_route"],
+            "road_path": result.get("road_path", result["optimized_route"]),
             "etas": result["etas"],
             "sequence": result["sequence"],
             "total_distance": result["total_distance"],
             "reopt_type": "INITIAL"
-        })
+        }
+        socketio.emit("route_updated", update_data, room=room_name)
+        socketio.emit("route_updated", update_data) # Global for Manager dashboard
 
-        # 🔊 Generate voice alert for the driver
+        # 🔊 Generate voice alert for the driver in their room
         driver_lang = get_driver_language(redis_store, driver_id)
         voice = generate_voice_alert(
             result["xai_explanation"],
@@ -239,7 +260,7 @@ def plan_driver_route(driver_id):
             "language": voice["language"],
             "language_name": voice["language_name"],
             "type": "route_optimized"
-        })
+        }, room=room_name)
 
         logger.info(
             f"✅ Route planned for Driver #{driver_id}: "
@@ -280,13 +301,14 @@ def simulate_traffic():
     """
     try:
         data = request.get_json() or {}
-        level = data.get("level", "EXTREME")
+        # Support both 'level' and 'severity' from different frontend components
+        level = data.get("level", data.get("severity", "EXTREME"))
         driver_id = data.get("driver_id")
         reason = data.get("reason", "congestion")
 
         result = inject_traffic(redis_store, level, driver_id, reason)
 
-        # Broadcast traffic update
+        # Broadcast traffic update (Global so all maps show the incident)
         socketio.emit("traffic_update", {
             "edge_id": result["edge"],
             "multiplier": result["multiplier"],
@@ -296,12 +318,9 @@ def simulate_traffic():
             "coords": result.get("coords", [])
         })
 
-        # 🔊 Voice alert for traffic (broadcast to all with manager lang)
-        voice = generate_voice_alert(
-            result["xai_reason"],
-            target_lang="en"  # Manager dashboard default
-        )
-        socketio.emit("xai_alert", {
+        # 🔊 Voice alert for traffic
+        voice = generate_voice_alert(result["xai_reason"], target_lang="en")
+        alert_payload = {
             "driver_id": driver_id or "all",
             "message": result["xai_reason"],
             "message_translated": voice["text_translated"],
@@ -310,7 +329,8 @@ def simulate_traffic():
             "language_name": voice["language_name"],
             "type": "traffic_alert",
             "severity": result["level"]
-        })
+        }
+        socketio.emit("xai_alert", alert_payload)
 
         return jsonify(result), 200
 
@@ -372,6 +392,8 @@ def simulate_new_order():
             driver["stop_coords"] = result["new_stop_coords"]
             driver["sequence"] = result["new_sequence"]
             driver["etas"] = result["new_etas"]
+            driver["road_path"] = result["road_path"]
+            driver["stop_road_indices"] = result["stop_road_indices"]
             redis_store.set_driver(driver_id, driver)
 
             # Generate X-AI explanation
@@ -381,15 +403,17 @@ def simulate_new_order():
                 result["position_inserted"]
             )
 
-            # Broadcast updates
-            socketio.emit("route_updated", {
+            # Broadcast updates to driver room and global
+            update_pkg = {
                 "driver_id": driver_id,
-                "new_route": [[driver["position"][0], driver["position"][1]]] +
-                             result["new_stop_coords"],
+                "new_route": result["new_stop_coords"],
+                "road_path": result["road_path"],
                 "etas": result["new_etas"],
                 "sequence": result["new_sequence"],
                 "reopt_type": "NEW_ORDER"
-            })
+            }
+            socketio.emit("route_updated", update_pkg, room=f"driver_{driver_id}")
+            socketio.emit("route_updated", update_pkg)
 
             # 🔊 Voice alert for new order
             driver_lang = get_driver_language(redis_store, driver_id)
@@ -407,7 +431,7 @@ def simulate_new_order():
                 "old_route": driver.get("original_route", []),
                 "new_route": result["new_sequence"],
                 "type": "new_order"
-            })
+            }, room=f"driver_{driver_id}")
 
             return jsonify({
                 "success": True,
@@ -461,6 +485,16 @@ def simulate_weather():
             "coords": result.get("coords", [])
         })
 
+        # 🔊 Voice alert for weather (Global)
+        voice = generate_voice_alert(result["xai"], target_lang="en")
+        socketio.emit("xai_alert", {
+            "driver_id": "all",
+            "message": result["xai"],
+            "message_translated": voice["text_translated"],
+            "audio_base64": voice["audio_base64"],
+            "type": "weather_alert"
+        })
+
         return jsonify(result), 200
 
     except Exception as e:
@@ -510,6 +544,7 @@ def get_drivers():
                 "etas": d.get("etas", []),
                 "stops": d.get("stops", []),
                 "sequence": d.get("sequence", []),
+                "stop_coords": d.get("stop_coords", []),
                 "route": d.get("route_coords", []),
                 # 🛣️ include dense road geometry — frontend uses this for polylines
                 "road_path": d.get("road_path", []),
@@ -814,23 +849,16 @@ def handle_driver_input(data):
 def handle_create_traffic(data):
     """
     Handle traffic injection via Socket.IO.
-
-    Data:
-        {
-            "level": "EXTREME",
-            "driver_id": null  // optional
-        }
-
-    Emits:
-        "traffic_update" + "xai_alert" to all clients
     """
     try:
-        level = data.get("level", "EXTREME")
+        level = data.get("level", data.get("severity", "EXTREME"))
         driver_id = data.get("driver_id")
         reason = data.get("reason", "congestion")
 
         result = inject_traffic(redis_store, level, driver_id, reason)
 
+        # Broadcast traffic update
+        # Broadcast traffic update (Global so all maps show the incident)
         socketio.emit("traffic_update", {
             "edge_id": result["edge"],
             "multiplier": result["multiplier"],
@@ -840,10 +868,38 @@ def handle_create_traffic(data):
             "coords": result.get("coords", [])
         })
 
-        logger.info(f"✅ [WS] Traffic injected: {result['level']}")
+        # 🔊 Voice alert
+        voice = generate_voice_alert(result["xai_reason"])
+        alert_payload = {
+            "driver_id": driver_id or "all",
+            "message": result["xai_reason"],
+            "message_translated": voice["text_translated"],
+            "audio_base64": voice["audio_base64"],
+            "type": "traffic_alert"
+        }
+        socketio.emit("xai_alert", alert_payload)
+        emit("traffic_result", result)
 
     except Exception as e:
-        logger.error(f"❌ [WS] create_traffic error: {e}")
+        logger.error(f"❌ [WS] traffic error: {e}")
+        emit("error", {"message": str(e)})
+
+
+@socketio.on("apply_weather")
+def handle_apply_weather(data):
+    """
+    Handle weather injection via Socket.IO.
+    """
+    try:
+        multiplier = data.get("multiplier", 2.0)
+        zone = data.get("zone", "all")
+        result = inject_weather(redis_store, multiplier, zone)
+        
+        socketio.emit("weather_update", result)
+        emit("weather_result", result)
+        logger.info(f"⛈️ [WS] Weather applied to {zone}")
+    except Exception as e:
+        logger.error(f"❌ [WS] weather error: {e}")
         emit("error", {"message": str(e)})
 
 

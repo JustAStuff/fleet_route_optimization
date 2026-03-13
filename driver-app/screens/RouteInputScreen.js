@@ -54,7 +54,7 @@ export default function RouteInputScreen({ route: navRoute }) {
     try {
       // 1. Inject traffic on this specific driver's current route
       await axios.post(`${BACKEND_URL}/simulate/traffic`, {
-        severity: 'Extreme',
+        level: 'EXTREME',
         reason: 'Accident',
         driver_id: driverId
       });

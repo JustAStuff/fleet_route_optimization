@@ -808,10 +808,8 @@ def optimize_route(
         "stop_coords":       ordered_stop_coords,
         "stops":             ordered_stop_names,
         "xai_explanation": (
-            f"Optimized for {max(opt_pct, 5):.0f}% shorter distance "
-            f"+ time windows. {len(addresses)} stops sequenced via "
-            f"nearest-neighbor + 2-opt in {elapsed:.2f}s. "
-            f"Road distance: {road_dist_km:.1f}km via OSRM."
+            f"Unit {labels[0] if labels else 'Driver'}: Route ready! "
+            f"{len(addresses)} stops planned via the quickest path. Let's move!"
         )
     }
 
@@ -879,21 +877,37 @@ def local_reopt(
     # Build distance matrix from current position + remaining stops
     all_coords = [current_pos] + remaining_coords
     labels = ["CUR"] + remaining_sequence
-
     dist_matrix = build_distance_matrix(all_coords)
+
+    # Identifiers for traffic mapping
+    orig_start_label = all_sequence[current_idx - 1] if current_idx > 0 else "W"
 
     # Apply traffic multipliers
     if traffic_edges:
         for i in range(len(all_coords)):
             for j in range(i + 1, len(all_coords)):
-                edge_id = f"{labels[i]}{labels[j]}"
-                reverse_id = f"{labels[j]}{labels[i]}"
+                l1 = labels[i]
+                l2 = labels[j]
+                
+                # Special Case: "CUR" segment should inherit traffic from the original segment
+                lookup_labels = [(l1, l2)]
+                if l1 == "CUR" and i == 0:
+                    lookup_labels.append((orig_start_label, l2))
+
                 mult = 1.0
-                for eid in [edge_id, reverse_id]:
-                    if eid in traffic_edges:
-                        m = traffic_edges[eid]
-                        mult = m if isinstance(m, (int, float)) else m.get("multiplier", 1.0)
-                        break
+                found = False
+                for pair in lookup_labels:
+                    if found: break
+                    edge_id = f"{pair[0]}{pair[1]}"
+                    reverse_id = f"{pair[1]}{pair[0]}"
+                    
+                    for eid in [edge_id, reverse_id]:
+                        if eid in traffic_edges:
+                            m = traffic_edges[eid]
+                            mult = m if isinstance(m, (int, float)) else m.get("multiplier", 1.0)
+                            found = True
+                            break
+                
                 dist_matrix[i][j] *= mult
                 dist_matrix[j][i] *= mult
 
@@ -914,6 +928,16 @@ def local_reopt(
 
     new_etas = calculate_etas(new_coords)
 
+    # ── Fetch REAL road geometry for the NEW sequence ──
+    road_result = get_osrm_road_path_with_stops(new_coords)
+    
+    if road_result:
+        final_road_path = road_result["road_path"]
+        final_indices = road_result["stop_road_indices"]
+    else:
+        final_road_path = new_coords
+        final_indices = list(range(1, len(new_coords)))
+
     elapsed = time.time() - start_time
     logger.info(
         f"⚡ Local reopt completed: {len(remaining_stops)} stops "
@@ -927,6 +951,8 @@ def local_reopt(
         "compute_time": elapsed,
         "stops": new_stop_names,
         "stop_coords": new_stop_coords,
+        "road_path": final_road_path,
+        "stop_road_indices": final_indices,
         "reoptimized": True
     }
 
@@ -996,6 +1022,7 @@ def global_reopt(
 
     # ── Step 2: K-means clustering ──
     n_clusters = min(n_clusters, len(active_drivers))
+    logger.info(f"🤖 Partitioning {len(active_drivers)} drivers into {n_clusters} zones using K-Means...")
     clusters = _simple_kmeans(positions, n_clusters)
 
     # ── Step 3: Identify blacklisted edges ──
@@ -1210,6 +1237,16 @@ def insert_new_order(
     full_route = [current_pos] + remaining_coords
     new_etas = calculate_etas(full_route)
 
+    # ── Fetch REAL road geometry for the NEW sequence ──
+    road_result = get_osrm_road_path_with_stops(full_route)
+    
+    if road_result:
+        final_road_path = road_result["road_path"]
+        final_indices = road_result["stop_road_indices"]
+    else:
+        final_road_path = full_route
+        final_indices = list(range(1, len(full_route)))
+
     return {
         "success": True,
         "new_sequence": new_sequence,
@@ -1217,7 +1254,9 @@ def insert_new_order(
         "new_etas": new_etas,
         "new_stop_coords": new_stop_coords,
         "new_stops": new_stops,
-        "new_coord": new_coord
+        "new_coord": new_coord,
+        "road_path": final_road_path,
+        "stop_road_indices": final_indices
     }
 
 

@@ -91,6 +91,11 @@ def tick_simulation(redis_client, socketio):
     for edge in traffic_edges_list:
         traffic_dict[edge["id"]] = edge.get("multiplier", 1.0)
 
+    # Increment system heartbeat
+    redis_client.client.incr("system_ticks")
+
+    tick_data = []
+
     for driver in drivers:
         driver_id = driver.get("id")
         status = driver.get("status", "idle")
@@ -107,7 +112,7 @@ def tick_simulation(redis_client, socketio):
             driver["status"] = "completed"
             driver["progress"] = 1.0
             redis_client.set_driver(driver_id, driver)
-            socketio.emit("gps_update", {
+            tick_data.append({
                 "driver_id": driver_id,
                 "lat": driver["position"][0],
                 "lng": driver["position"][1],
@@ -123,104 +128,72 @@ def tick_simulation(redis_client, socketio):
 
         if use_road_path:
             # ── ROAD-FOLLOWING GPS MOVEMENT ──────────
-            # Map current stop index to road_path range
-            seg_start = (
-                stop_road_indices[current_idx - 1]
-                if current_idx > 0 else 0
-            )
-            seg_end = (
-                stop_road_indices[current_idx]
-                if current_idx < len(stop_road_indices)
-                else len(road_path) - 1
-            )
+            seg_start = stop_road_indices[current_idx - 1] if current_idx > 0 else 0
+            seg_end = stop_road_indices[current_idx] if current_idx < len(stop_road_indices) else len(road_path) - 1
             seg_len = max(seg_end - seg_start, 1)
 
-            # Check traffic on current road segment
-            segment_multiplier = _get_segment_traffic(
-                driver, current_idx, traffic_dict
-            )
-
-            # How fast to advance (fraction of this segment per tick)
-            base_step   = 0.030  # 3% of segment per tick at 1× → ~33 ticks = 66s
+            segment_multiplier = _get_segment_traffic(driver, current_idx, traffic_dict)
+            base_step = 0.030
             effective_step = base_step * speed_mult / max(segment_multiplier, 1.0)
-
-            progress = driver.get("progress", 0.0)
-            progress += effective_step
+            progress = driver.get("progress", 0.0) + effective_step
 
             if progress >= 1.0:
-                # ── Stop reached! ──
                 progress = 0.0
                 driver["current_stop_index"] = current_idx + 1
                 driver["position"] = stop_coords[current_idx]
-
-                logger.info(
-                    f"📍 Driver #{driver_id} reached stop "
-                    f"{current_idx + 1}/{len(stop_coords)} [road-following]"
-                )
-
                 if current_idx + 1 >= len(stop_coords):
                     driver["status"] = "completed"
                     driver["progress"] = 1.0
                 else:
                     driver["progress"] = 0.0
             else:
-                # Walk along road segment road_path[seg_start..seg_end]
-                # at fraction `progress`
-                road_idx = seg_start + int(progress * seg_len)
-                road_idx = min(road_idx, len(road_path) - 1)
+                road_idx = min(seg_start + int(progress * seg_len), len(road_path) - 1)
                 driver["position"] = road_path[road_idx]
                 driver["progress"] = round(progress, 4)
-
         else:
-            # ── FALLBACK: straight-line GPS movement ─
-            if current_idx == 0:
-                start_pos = driver.get("warehouse", driver["position"])
-            else:
-                start_pos = stop_coords[current_idx - 1]
-
+            # ── FALLBACK: straight-line movement ─
+            start_pos = driver.get("warehouse", driver["position"]) if current_idx == 0 else stop_coords[current_idx - 1]
             end_pos = stop_coords[current_idx]
-
-            segment_multiplier = _get_segment_traffic(
-                driver, current_idx, traffic_dict
-            )
-
-            base_speed = driver.get("speed", 0.0004)
+            segment_multiplier = _get_segment_traffic(driver, current_idx, traffic_dict)
+            base_speed = 0.025 # Fixed: Was 0.0004 (way too slow)
             effective_speed = base_speed * speed_mult / max(segment_multiplier, 1.0)
-
-            progress = driver.get("progress", 0.0)
-            progress += effective_speed
+            progress = driver.get("progress", 0.0) + effective_speed
 
             if progress >= 1.0:
                 progress = 0.0
                 driver["current_stop_index"] = current_idx + 1
                 driver["position"] = end_pos
-
-                logger.info(
-                    f"📍 Driver #{driver_id} reached stop "
-                    f"{current_idx + 1}/{len(stop_coords)}"
-                )
-
                 if current_idx + 1 >= len(stop_coords):
                     driver["status"] = "completed"
-                    driver["progress"] = 1.0
                 else:
                     driver["progress"] = 0.0
             else:
-                new_pos = interpolate_position(start_pos, end_pos, progress)
-                driver["position"] = new_pos
+                driver["position"] = interpolate_position(start_pos, end_pos, progress)
                 driver["progress"] = round(progress, 4)
 
-            segment_multiplier = _get_segment_traffic(
-                driver, current_idx, traffic_dict
-            )
-
         # ── Check if traffic triggers reopt ──
-        if segment_multiplier > 2.0 and status != "rerouting":
-            _handle_traffic_reopt(
-                driver, driver_id, segment_multiplier,
-                current_idx, traffic_dict,
-                redis_client, socketio
-            )
+        # Scan future segments for high traffic/weather impact
+        future_segments = driver.get("sequence", [])[current_idx:]
+        max_future_traffic = 1.0
+        future_edge_id = None
+        
+        for i in range(len(future_segments) - 1):
+            eid = f"{future_segments[i]}{future_segments[i+1]}"
+            m = float(traffic_dict.get(eid, 1.0))
+            if m > max_future_traffic:
+                max_future_traffic = m
+                future_edge_id = eid
+
+        # Trigger reopt if current OR future segments are blocked (>2.0x)
+        trigger_mult = max(segment_multiplier, max_future_traffic)
+        lock_id = future_edge_id or f"E{current_idx}"
+
+        if trigger_mult > 2.0 and driver.get("alert_lock") != lock_id:
+            _handle_traffic_reopt(driver, driver_id, trigger_mult, current_idx, traffic_dict, redis_client, socketio)
+            driver["alert_lock"] = lock_id
+        elif trigger_mult <= 1.5:
+            # Clear lock if path cleared
+            driver["alert_lock"] = None
 
         # ── Update status based on traffic ──
         if segment_multiplier > 1.5:
@@ -231,16 +204,20 @@ def tick_simulation(redis_client, socketio):
         # ── Save state ──
         redis_client.set_driver(driver_id, driver)
 
-        # ── Broadcast GPS update ──
-        socketio.emit("gps_update", {
+        # ── Add to batched tick data ──
+        tick_data.append({
             "driver_id": driver_id,
             "lat": driver["position"][0],
             "lng": driver["position"][1],
             "progress": driver.get("progress", 0.0),
             "status": driver.get("status", "on_route"),
-            "current_stop": current_idx,
+            "current_stop": driver.get("current_stop_index", 0),
             "total_stops": len(stop_coords)
         })
+
+    # ── Broadcast GPS updates (single batch) ──
+    if tick_data:
+        socketio.emit("gps_batch_update", tick_data)
 
     # ── Update and broadcast fleet stats ──
     stats = redis_client.update_fleet_stats()
@@ -348,6 +325,14 @@ def _handle_traffic_reopt(
             reopt_result["new_sequence"]
         )
         driver["etas"] = reopt_result["new_etas"]
+        
+        # Apply NEW ROAD PATH geometry
+        driver["road_path"] = reopt_result.get("road_path", [])
+        driver["stop_road_indices"] = reopt_result.get("stop_road_indices", [])
+        driver["progress"] = 0.0 # Reset progress for fresh start on new path
+        
+        # Mark as handled to prevent audio/reopt loop
+        driver["alert_lock"] = f"E{current_idx}" 
 
         # Calculate delay saved (rough estimate)
         delay_saved = (multiplier - 1.0) * 3  # minutes
@@ -370,11 +355,10 @@ def _handle_traffic_reopt(
             reopt_type="LOCAL"
         )
 
-        # Broadcast alerts with voice
-        driver_lang = get_driver_language(redis_client, driver_id)
+        # Broadcast alerts with voice (FORCE ENGLISH ONLY)
         voice = generate_voice_alert(
             xai_alert["message"],
-            target_lang=driver_lang
+            target_lang="en" 
         )
         xai_alert["message_translated"] = voice["text_translated"]
         xai_alert["audio_base64"] = voice["audio_base64"]
@@ -385,11 +369,17 @@ def _handle_traffic_reopt(
         socketio.emit("xai_alert", xai_alert)
         socketio.emit("route_updated", {
             "driver_id": driver_id,
-            "new_route": reopt_result["new_route"],
-            "etas": reopt_result["new_etas"],
-            "sequence": reopt_result["new_sequence"],
+            "new_route": driver["stop_coords"], 
+            "stops": driver["stops"], # Critical for Sidebar labels
+            "road_path": driver["road_path"],
+            "etas": driver["etas"],
+            "sequence": driver["sequence"],
             "reopt_type": "LOCAL"
-        })
+        }) 
+        
+        # Still broadcast route_updated to manager hub (everyone)
+        # This was redundant since we now broadcast once to everyone above
+        pass
 
         local_explain = explain_local_reopt(
             driver_id,
@@ -433,19 +423,28 @@ def _handle_traffic_reopt(
 
                     socketio.emit("route_updated", {
                         "driver_id": did,
-                        "new_route": result["new_route"],
+                        "new_route": result["stop_coords"],
+                        "stops": result["stops"],
+                        "road_path": result["road_path"],
                         "etas": result["new_etas"],
                         "sequence": result["new_sequence"],
                         "reopt_type": "GLOBAL"
-                    })
+                    }) 
 
-            global_explain = explain_global_reopt(
-                zone="affected_zone",
+            global_alert = explain_global_reopt(
+                zone="city",
                 drivers_affected=len(global_result["affected_drivers"]),
                 clusters=global_result["clusters"],
                 compute_time=global_result["compute_time"]
             )
-            logger.info(global_explain)
+            
+            # Add voice and broadcast
+            voice = generate_voice_alert(global_alert["message"], target_lang="en")
+            global_alert["audio_base64"] = voice["audio_base64"]
+            
+            # Broadcast to manager hub and all affected drivers
+            socketio.emit("xai_alert", global_alert)
+            logger.info(f"🌐 Global X-AI Alert: {global_alert['message']}")
 
 
 # ──────────────────────────────────────────────────
@@ -647,10 +646,14 @@ def inject_weather(
 
     result = explain_weather_event(multiplier, zone, len(affected_edges))
     result["coords"] = affected_coords # List of coords to highlight
+    
+    # Identify unique drivers affected
+    affected_driver_ids = list(set(d.get("id") for d in drivers if any(_is_in_zone(c, zone) for c in d.get("stop_coords", []))))
+    result["affected_drivers"] = affected_driver_ids
 
     logger.info(
         f"🌧️ Weather applied: {zone} zone, "
-        f"{multiplier}x, {len(affected_edges)} edges"
+        f"{multiplier}x, {len(affected_edges)} edges. {len(affected_driver_ids)} drivers affected."
     )
 
     return result

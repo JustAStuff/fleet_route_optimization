@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Platform } from 'react-native';
 import { COLORS, ALERT_COLORS } from '../constants/api';
 import { useSocket } from '../hooks/useSocket';
 
@@ -20,7 +20,24 @@ export default function AlertPopup({ driverId }) {
   }, [driverId, fadeAnim]);
 
   useEffect(() => {
-    const unsub = on('xai_alert', showAlert);
+    const unsub = on('xai_alert', (data) => {
+      showAlert(data);
+
+      // Voice Playback (Web-only) with Global Deduplication
+      if (Platform.OS === 'web' && data.audio_base64) {
+        // Prevent "Double/Echo" if multiple components are listening
+        const alertId = data.timestamp || data.message;
+        if (window._lastAlertPlayed === alertId) return;
+        window._lastAlertPlayed = alertId;
+
+        try {
+          const audio = new Audio(`data:audio/mp3;base64,${data.audio_base64}`);
+          audio.play().catch(e => console.warn('Audio playback failed', e));
+        } catch (e) {
+          console.error('Audio init error', e);
+        }
+      }
+    });
     return unsub;
   }, [on, showAlert]);
 
@@ -39,16 +56,21 @@ export default function AlertPopup({ driverId }) {
         <View style={styles.content}>
           <Text style={styles.icon}>
             {alert.type === 'traffic_reroute' ? '🔄' :
-             alert.type === 'new_order' ? '📦' :
-             alert.type === 'weather' ? '🌧️' : '⚠️'}
+              alert.type === 'new_order' ? '📦' :
+                alert.type === 'weather' ? '🌧️' : '⚠️'}
           </Text>
           <View style={styles.textArea}>
             <Text style={[styles.label, { color }]}>
               {alert.type === 'traffic_reroute' ? 'ROUTE CHANGED' :
-               alert.type === 'traffic_alert' ? 'TRAFFIC ALERT' :
-               alert.type?.toUpperCase().replace(/_/g, ' ')}
+                alert.type === 'traffic_alert' ? 'TRAFFIC ALERT' :
+                  alert.type?.toUpperCase().replace(/_/g, ' ')}
             </Text>
-            <Text style={styles.message} numberOfLines={3}>{alert.message}</Text>
+            <Text style={styles.message} numberOfLines={3}>
+              {alert.message_translated || alert.message}
+            </Text>
+            {alert.message_translated && alert.message && (
+              <Text style={styles.messageSub} numberOfLines={1}>{alert.message}</Text>
+            )}
           </View>
           <Text style={styles.tapHint}>TAP</Text>
         </View>
@@ -106,4 +128,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1,
   },
+  messageSub: {
+    fontSize: 10,
+    color: COLORS.textMuted,
+    marginTop: 2,
+    fontStyle: 'italic',
+  }
 });

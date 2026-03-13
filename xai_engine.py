@@ -122,11 +122,8 @@ def explain_initial_route(
         Human-readable explanation string
     """
     return (
-        f"📍 Route optimized for Driver #{driver_id}: "
-        f"{num_stops} stops over {total_distance:.1f}km. "
-        f"Optimized for {optimization_pct:.0f}% shorter distance "
-        f"+ time windows. Sequence chosen to minimize total "
-        f"travel time while respecting delivery priorities."
+        f"Unit {driver_id}: Route ready! {num_stops} stops planned. "
+        f"I've found the quickest path to save you time. Let's move!"
     )
 
 
@@ -180,18 +177,12 @@ def explain_reroute(
     # Build the main message
     eta_str = f"+{eta_change:.0f}min" if eta_change > 0 else f"{eta_change:.0f}min"
 
-    if reopt_type == "LOCAL":
-        opt_desc = "Local re-sequencing applied (0.3s)"
-    else:
-        opt_desc = "Global zone re-optimization applied (3s)"
-
+    save_str = f"{delay_saved:.0f} mins" if delay_saved > 0 else "time"
+    
+    # Ultra-short, subjective, quick to read
     message = (
-        f"🔄 Route updated for Driver #{driver_id}! "
-        f"{traffic_info['emoji']} {traffic_info['level']} traffic "
-        f"({multiplier:.1f}x delay) on {segment} segment. "
-        f"New ETA: {eta_str}. "
-        f"Avoiding {delay_saved:.0f}-minute jam ahead. "
-        f"{opt_desc}."
+        f"Unit {driver_id}: Rerouting to beat this {traffic_info['level'].lower()} jam. "
+        f"Saving {save_str}!"
     )
 
     logger.info(f"X-AI Alert: {message}")
@@ -242,10 +233,9 @@ def explain_traffic_event(
     reason_text = reason_map.get(reason, "Traffic disruption")
 
     xai_reason = (
-        f"{traffic_info['emoji']} {reason_text} detected between "
-        f"{edge_id[:2]}→{edge_id[2:]}. "
-        f"Expected delay: {multiplier:.1f}x normal travel time. "
-        f"Level: {traffic_info['level']}."
+        f"{traffic_info['emoji']} {reason_text} up ahead. "
+        f"Level: {traffic_info['level'].lower()}. "
+        f"I'm looking for a way around it now."
     )
 
     return {
@@ -293,9 +283,8 @@ def explain_weather_event(
         emoji = "🌪️"
 
     xai = (
-        f"{emoji} {weather_desc} affecting {zone} zone. "
-        f"Applied {multiplier:.1f}x delay to {affected_edges} road segments. "
-        f"All affected drivers will be re-optimized automatically."
+        f"{emoji} {weather_desc} in the {zone} zone. "
+        f"Stay safe! I'm adjusting speeds and routes for the whole fleet here."
     )
 
     return {
@@ -331,10 +320,9 @@ def explain_new_order(
         dict with success status, new_sequence, and xai message
     """
     xai = (
-        f"📦 New delivery added for Driver #{driver_id}: "
-        f"'{address}' inserted at position {position_inserted + 1} "
-        f"in the route. Minimal impact on existing ETAs. "
-        f"New sequence: {' → '.join(new_sequence)}."
+        f"Unit {driver_id}: Got it. Adding '{address}' to your run. "
+        f"I've tucked it into position {position_inserted + 1} for you. "
+        f"Your ETAs are updated!"
     )
 
     return {
@@ -383,29 +371,20 @@ def explain_global_reopt(
     drivers_affected: int,
     clusters: int,
     compute_time: float
-) -> str:
-    """
-    Explain a GLOBAL re-optimization decision.
-
-    Global reopt uses K-means clustering to group nearby
-    vehicles and applies VRP per zone for broader rerouting.
-
-    Args:
-        zone:             Zone identifier
-        drivers_affected: Number of drivers in the zone
-        clusters:         Number of K-means clusters used
-        compute_time:     Optimization time in seconds
-
-    Returns:
-        Human-readable explanation
-    """
-    return (
-        f"🌐 Global zone re-optimization triggered for '{zone}': "
-        f"{drivers_affected} drivers across {clusters} clusters "
-        f"re-optimized in {compute_time:.1f}s. "
-        f"K-means clustering applied with 2km blacklist radius. "
-        f"~80% compute reduction vs full recompute."
+) -> dict:
+    message = (
+        f"Fleet Update: City-wide disruption detected. "
+        f"Rerouting {drivers_affected} units across {clusters} zones to save delivery time."
     )
+    return {
+        "message": message,
+        "type": "global_reroute",
+        "severity": "CRITICAL",
+        "affected_count": drivers_affected,
+        "clusters": clusters,
+        "compute_time": compute_time,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
 
 
 # ──────────────────────────────────────────────────

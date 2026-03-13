@@ -11,9 +11,16 @@ import DriverAlertsScreen from './screens/DriverAlertsScreen';
 import DriverStatusScreen from './screens/DriverStatusScreen';
 import AlertPopup from './components/AlertPopup';
 
-const Tab = createBottomTabNavigator();
+import RoleLandingScreen from './screens/RoleLandingScreen';
+import SimControlScreen from './screens/SimControlScreen';
+import ManagerHubScreen from './screens/ManagerHubScreen';
+import { createStackNavigator } from '@react-navigation/stack';
 
-function MainTabs({ driverId }) {
+const Tab = createBottomTabNavigator();
+const Stack = createStackNavigator();
+
+function DriverTabs({ route }) {
+  const { driverId } = route.params;
   return (
     <View style={styles.fullFlex}>
       <Tab.Navigator
@@ -29,49 +36,12 @@ function MainTabs({ driverId }) {
           },
           tabBarActiveTintColor: COLORS.accent,
           tabBarInactiveTintColor: COLORS.textMuted,
-          tabBarLabelStyle: {
-            fontSize: 11,
-            fontWeight: '700',
-            letterSpacing: 0.3,
-          },
         }}
       >
-        <Tab.Screen
-          name="Map"
-          component={DriverMapScreen}
-          initialParams={{ driverId }}
-          options={{
-            tabBarLabel: 'Map',
-            tabBarIcon: () => <Text style={styles.tabIcon}>🗺️</Text>,
-          }}
-        />
-        <Tab.Screen
-          name="RouteInput"
-          component={RouteInputScreen}
-          initialParams={{ driverId }}
-          options={{
-            tabBarLabel: 'Route',
-            tabBarIcon: () => <Text style={styles.tabIcon}>📝</Text>,
-          }}
-        />
-        <Tab.Screen
-          name="Alerts"
-          component={DriverAlertsScreen}
-          initialParams={{ driverId }}
-          options={{
-            tabBarLabel: 'Alerts',
-            tabBarIcon: () => <Text style={styles.tabIcon}>🔔</Text>,
-          }}
-        />
-        <Tab.Screen
-          name="Status"
-          component={DriverStatusScreen}
-          initialParams={{ driverId }}
-          options={{
-            tabBarLabel: 'Status',
-            tabBarIcon: () => <Text style={styles.tabIcon}>📊</Text>,
-          }}
-        />
+        <Tab.Screen name="Map" component={DriverMapScreen} initialParams={{ driverId }} options={{ tabBarIcon: () => <Text style={styles.tabIcon}>🗺️</Text> }} />
+        <Tab.Screen name="Route" component={RouteInputScreen} initialParams={{ driverId }} options={{ tabBarIcon: () => <Text style={styles.tabIcon}>📝</Text> }} />
+        <Tab.Screen name="Alerts" component={DriverAlertsScreen} initialParams={{ driverId }} options={{ tabBarIcon: () => <Text style={styles.tabIcon}>🔔</Text> }} />
+        <Tab.Screen name="Status" component={DriverStatusScreen} initialParams={{ driverId }} options={{ tabBarIcon: () => <Text style={styles.tabIcon}>📊</Text> }} />
       </Tab.Navigator>
       <AlertPopup driverId={driverId} />
     </View>
@@ -79,57 +49,34 @@ function MainTabs({ driverId }) {
 }
 
 export default function App() {
-  const [driverId, setDriverId] = useState(null);
-
   useEffect(() => {
-    // Inject global web styles for proper full-height layout and visibility
     if (Platform.OS === 'web') {
       const style = document.createElement('style');
       style.textContent = `
-        html, body, #root {
-          height: 100vh !important;
-          width: 100vw !important;
-          margin: 0;
-          padding: 0;
-          overflow: hidden;
-          background-color: ${COLORS.bg} !important;
-          display: flex;
-          flex-direction: column;
-        }
-        #root > div {
-          height: 100% !important;
-          display: flex;
-          flex-direction: column;
-        }
+        html, body, #root { height: 100vh !important; width: 100vw !important; margin: 0; padding: 0; background-color: ${COLORS.bg} !important; display: flex; flex-direction: column; }
+        #root > div { flex: 1; display: flex; flex-direction: column; }
         * { box-sizing: border-box; }
+        /* Professional scrollbar styling */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: ${COLORS.bg}; }
+        ::-webkit-scrollbar-thumb { background: ${COLORS.border}; borderRadius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: ${COLORS.textMuted}; }
       `;
       document.head.appendChild(style);
-      console.log("Web styles injected");
     }
   }, []);
-
-  if (!driverId) {
-    return (
-      <View style={styles.root}>
-        <DriverLoginScreen
-          navigation={{
-            replace: (_screen, params) => {
-              if (params?.driverId) {
-                AsyncStorage.setItem('driver_id', params.driverId).catch(() => { });
-                setDriverId(params.driverId);
-              }
-            },
-          }}
-        />
-      </View>
-    );
-  }
 
   return (
     <NavigationContainer>
       <View style={styles.root}>
         {Platform.OS !== 'web' && <StatusBar barStyle="light-content" />}
-        <MainTabs driverId={driverId} />
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="RoleLanding" component={RoleLandingScreen} />
+          <Stack.Screen name="DriverLogin" component={DriverLoginScreen} />
+          <Stack.Screen name="DriverPortal" component={DriverTabs} />
+          <Stack.Screen name="ManagerDashboard" component={ManagerHubScreen} />
+          <Stack.Screen name="SimControl" component={SimControlScreen} />
+        </Stack.Navigator>
       </View>
     </NavigationContainer>
   );

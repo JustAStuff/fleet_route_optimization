@@ -240,7 +240,8 @@ class RedisClient:
             "delayed": 0,
             "critical": 0,
             "success_rate": 1.0,
-            "avg_delay": "0.0min"
+            "avg_delay": "0.0min",
+            "system_ticks": int(self.client.get("system_ticks") or 0)
         }
 
     def set_fleet_stats(self, stats: dict):
@@ -290,7 +291,8 @@ class RedisClient:
             "delayed": delayed,
             "critical": critical,
             "success_rate": success_rate,
-            "avg_delay": avg_delay
+            "avg_delay": avg_delay,
+            "system_ticks": int(self.client.get("system_ticks") or 0)
         }
         self.set_fleet_stats(stats)
         return stats

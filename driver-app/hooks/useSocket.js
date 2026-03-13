@@ -48,5 +48,15 @@ export function useSocket() {
     if (socket) socket.emit(event, data);
   }, []);
 
-  return { socket: socketRef.current, connected, on, emit };
+  const joinRoom = useCallback((room) => {
+    const socket = socketRef.current;
+    if (socket) socket.emit('join', { room });
+  }, []);
+
+  const leaveRoom = useCallback((room) => {
+    const socket = socketRef.current;
+    if (socket) socket.emit('leave', { room });
+  }, []);
+
+  return { socket: socketRef.current, connected, on, emit, joinRoom, leaveRoom };
 }

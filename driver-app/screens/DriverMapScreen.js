@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Platform, TouchableOpacity, Modal, ScrollView }
 import { COLORS, TRICHY_CENTER, BACKEND_URL } from '../constants/api';
 import { useDriverData } from '../hooks/useDriverData';
 import { useSocket } from '../hooks/useSocket';
+import AlertPopup from '../components/AlertPopup';
 
 // Leaflet imports are web-only
 let MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, useMap;
@@ -18,21 +19,27 @@ if (Platform.OS === 'web') {
 }
 
 // Auto-pans the map to follow the driver's live GPS position
-function MapFollower({ position, follow }) {
+// Auto-pans the map to follow the driver's live GPS position with adaptive zoom
+function MapFollower({ position, follow, status }) {
   const map = useMap();
   const prevPos = useRef(null);
   useEffect(() => {
     if (!follow || !position) return;
     const [lat, lng] = position;
+
+    // If driving, zoom in more (level 16 is like street view)
+    const targetZoom = status === 'on_route' || status === 'delayed' ? 16 : 13;
+
     if (
       !prevPos.current ||
       prevPos.current[0] !== lat ||
-      prevPos.current[1] !== lng
+      prevPos.current[1] !== lng ||
+      map.getZoom() !== targetZoom
     ) {
-      map.panTo([lat, lng], { animate: true, duration: 0.8 });
+      map.setView([lat, lng], targetZoom, { animate: true, duration: 1.2 });
       prevPos.current = position;
     }
-  });
+  }, [position, follow, status, map]);
   return null;
 }
 
@@ -67,11 +74,12 @@ function AnimatedGPSDot({ lat, lng }) {
 }
 
 // Stop markers
-function StopMarkers({ route, sequence }) {
+// Stop markers showing real location names
+function StopMarkers({ route, stops }) {
   if (!route || route.length < 2) return null;
-  const stops = route.slice(1); // skip warehouse
+  const stopCoords = route.slice(1); // skip warehouse coord
 
-  return stops.map((coord, i) => (
+  return stopCoords.map((coord, i) => (
     <CircleMarker
       key={i}
       center={coord}
@@ -84,9 +92,10 @@ function StopMarkers({ route, sequence }) {
       }}
     >
       <Popup>
-        <span style={{ fontWeight: 'bold', fontSize: 14 }}>
-          {sequence?.[i] || `Stop ${i + 1}`}
-        </span>
+        <div style={{ padding: '4px' }}>
+          <Text style={{ fontWeight: '800', color: COLORS.blue, display: 'block' }}>STOP #{i + 1}</Text>
+          <Text style={{ fontSize: '13px', color: '#333' }}>{stops?.[i] || 'Target stop'}</Text>
+        </div>
       </Popup>
     </CircleMarker>
   ));
@@ -116,13 +125,21 @@ function TrafficOverlay({ trafficEdges }) {
 export default function DriverMapScreen({ route: navRoute }) {
   const driverId = navRoute?.params?.driverId;
   const { driver, loading } = useDriverData(driverId);
-  const { on, connected } = useSocket();
+  const { on, connected, joinRoom, leaveRoom } = useSocket();
   const [trafficEdges, setTrafficEdges] = useState([]);
   const [followDriver, setFollowDriver] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [showIntelligence, setShowIntelligence] = useState(false);
   const [showHazards, setShowHazards] = useState(false);
   const [routeIncidents, setRouteIncidents] = useState([]);
+
+  // Join driver-specific room to avoid crosstalk with other tabs
+  useEffect(() => {
+    if (driverId) {
+      joinRoom(`driver_${driverId}`);
+      return () => leaveRoom(`driver_${driverId}`);
+    }
+  }, [driverId, joinRoom, leaveRoom]);
 
   // Function to analyze route for traffic/weather intersections
   const scanRouteIntelligence = () => {
@@ -226,6 +243,7 @@ export default function DriverMapScreen({ route: navRoute }) {
 
   return (
     <View style={styles.container}>
+      <AlertPopup driverId={driverId} />
       {/* Status bar overlay */}
       <View style={styles.statusBar}>
         <View style={styles.statusLeft}>
@@ -262,7 +280,7 @@ export default function DriverMapScreen({ route: navRoute }) {
           />
 
           {/* Auto-follow: pan map to driver GPS position */}
-          <MapFollower position={driverPos} follow={followDriver} />
+          <MapFollower position={driverPos} follow={followDriver} status={driver?.status} />
 
           {/* Route polyline */}
           {hasRoute && (
@@ -295,7 +313,7 @@ export default function DriverMapScreen({ route: navRoute }) {
           )}
 
           {/* Stop markers */}
-          <StopMarkers route={driver?.route} sequence={driver?.sequence} />
+          <StopMarkers route={driver?.route} stops={driver?.stops} />
 
           {/* Traffic overlay - only visible if hazards are 'scanned' or explicitly enabled */}
           {showHazards && <TrafficOverlay trafficEdges={trafficEdges} />}
